@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#101e1c">
+<title>Deckloom</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101e1c;color:#e9f1ee;
+ font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{width:100%;max-width:460px}
+h1{font-size:30px;margin:0 0 4px;letter-spacing:.2px}
+p{margin:8px 0}
+.dim{color:#a9bcb6;font-size:15px}
+form,.stack{display:grid;gap:12px;margin-top:18px}
+label{font-weight:600}
+label.check{font-weight:400;display:flex;gap:10px;align-items:center;min-height:44px}
+label.check input{width:22px;min-height:22px;height:22px;flex:none;padding:0}
+input{width:100%;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid #3c5750;background:#0b1513;color:inherit;font:inherit}
+button,a.btn{display:block;width:100%;min-height:54px;padding:12px 16px;border-radius:12px;border:1px solid #3c5750;
+ background:#19302b;color:inherit;font:inherit;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}
+button.main,a.main{background:#2f8f73;border-color:#2f8f73;color:#04110d}
+button small,a.btn small{display:block;font-weight:400;color:#a9bcb6;font-size:14px;margin-top:2px}
+button.main small,a.main small{color:#0a2a20}
+button:disabled{opacity:.55;cursor:default}
+button.plain{background:none;border:none;min-height:44px;color:#a9bcb6;font-weight:400;text-decoration:underline;width:auto;padding:8px 0}
+:focus-visible{outline:3px solid #9fe3cc;outline-offset:2px}
+#note{min-height:1.5em;font-weight:600}
+#note.bad{color:#ffb4a8}
+details{margin-top:18px;border-top:1px solid #29403a;padding-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:40px}
+li{margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+ <h1>Deckloom</h1>
+ <p class="dim" id="about">Commander deck builder and table tracker.</p>
+
+ <section id="gate" hidden>
+  <form id="form" autocomplete="off">
+   <label for="pass">Password</label>
+   <input id="pass" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+   <label class="check"><input id="see" type="checkbox"> Show the password</label>
+   <button class="main" id="go">Unlock</button>
+  </form>
+  <p class="dim">Ask the person who sent you this link. Capital letters and extra spaces do not matter.</p>
+ </section>
+
+ <section id="menu" hidden>
+  <div class="stack">
+   <a class="btn main" id="openApp" href="app/index.html">Open Deckloom here<small>Runs in this browser. Use this on an iPhone or iPad.</small></a>
+   <button id="getApk" data-get="apk">Download for Android<small id="apkNote">Installs as an app.</small></button>
+   <button id="getDesktop" data-get="desktop">Download for a computer<small id="desktopNote">One file. Double-click it to open it in your browser.</small></button>
+  </div>
+  <details id="updating">
+   <summary>Updating? Your decks stay</summary>
+   <p><b>Android:</b> install the new download over the app you have. Do not remove the old app first: removing it removes its decks. The app also keeps a copy of your decks in Downloads, in the folder Deckloom.</p>
+   <p><b>Computer:</b> in the file you use now, open Settings on My decks and tap Back up. Open the new file, go to My decks and tap Restore decks from a backup. A file with a new name can start empty in some browsers, so do this every time.</p>
+   <p><b>In this browser:</b> nothing to do. Open Deckloom here and your decks are there.</p>
+  </details>
+  <details>
+   <summary>How to install</summary>
+   <ul>
+    <li><b>iPhone or iPad:</b> tap <b>Open Deckloom here</b>. Then tap Share and <b>Add to Home Screen</b>, so it opens like an app and keeps your decks. You enter the password once more the first time you open it from the Home Screen.</li>
+    <li><b>Android:</b> tap <b>Download for Android</b>, then open the downloaded file. Android asks once to allow installs from your browser. Play Protect may ask to scan the app, because it is not from the Play Store.</li>
+    <li><b>Windows, Mac or Linux:</b> download the file for a computer and double-click it. It works without a connection. Keep the file in one place: your decks are saved for that file's location.</li>
+   </ul>
+   <p class="dim">Your decks stay on your own device. Nothing is uploaded.</p>
+  </details>
+  <p><button class="plain" id="lock">Lock this page on this device</button></p>
+ </section>
+
+ <p id="note" role="status" aria-live="polite"></p>
+ <p class="dim" id="stamp"></p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),BASE=new URL('./',location.href).href;
+let meta=null,key=null,manifest=null,busy=false;
+const say=(text,bad)=>{$('note').textContent=text||'';$('note').className=bad?'bad':''};
+const bytes=b64=>Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+const size=n=>n>=1048576?(n/1048576).toFixed(n>=10485760?0:1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+
+function database(){
+  return new Promise((yes,no)=>{
+    const r=indexedDB.open('deckloom-share',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('k');
+    r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)
+  })
+}
+async function saved(value){
+  const d=await database();
+  try{
+    return await new Promise((yes,no)=>{
+      const s=d.transaction('k',value===undefined?'readonly':'readwrite').objectStore('k');
+      const r=value===undefined?s.get('key'):value===null?s.delete('key'):s.put(value,'key');
+      r.onsuccess=()=>yes(r.result||null);r.onerror=()=>no(r.error)
+    })
+  }finally{d.close()}
+}
+async function derive(password){
+  const text=password.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(text),'PBKDF2',false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:bytes(meta.salt),iterations:meta.rounds,hash:'SHA-256'},base,256))
+}
+async function unseal(buffer,zipped){
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:buffer.slice(0,12)},key,buffer.slice(12));
+  if(!zipped)return plain;
+  return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+// True when these key bytes open this build's file list.
+async function accept(raw){
+  try{
+    key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+    const r=await fetch(BASE+'d/'+meta.list,{cache:'no-cache'});
+    if(!r.ok)throw Error('list');
+    manifest=JSON.parse(new TextDecoder().decode(await unseal(await r.arrayBuffer(),true)));
+    return true
+  }catch{key=null;manifest=null;return false}
+}
+async function worker(){
+  const reg=await navigator.serviceWorker.register('sw.js',{scope:'./'});
+  reg.update().catch(()=>{});
+  await navigator.serviceWorker.ready;
+  if(!navigator.serviceWorker.controller)await new Promise(done=>{
+    navigator.serviceWorker.addEventListener('controllerchange',done,{once:true});setTimeout(done,4000)
+  });
+  navigator.serviceWorker.controller?.postMessage('unlock')
+}
+function show(){
+  $('gate').hidden=!!manifest;$('menu').hidden=!manifest;
+  if(!manifest){$('pass').focus();return}
+  const d=manifest.downloads;
+  $('getApk').hidden=!d.apk;$('getDesktop').hidden=!d.desktop;
+  if(d.apk)$('apkNote').textContent='Installs as an app. '+size(d.apk.size)+'.';
+  if(d.desktop)$('desktopNote').textContent='One file, '+size(d.desktop.size)+'. Double-click it to open it in your browser.';
+  const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+  const android=/Android/.test(navigator.userAgent);
+  $('openApp').classList.toggle('main',!android);$('getApk').classList.toggle('main',android);
+  if(apple)$('getApk').hidden=true
+}
+async function get(which){
+  if(busy)return;
+  const f=manifest.downloads[which],button=$(which==='apk'?'getApk':'getDesktop');
+  busy=true;button.disabled=true;
+  try{
+    const r=await fetch(BASE+'d/'+f.b,{cache:'no-cache'});
+    if(!r.ok)throw Error('missing');
+    const total=+r.headers.get('Content-Length')||f.sealed,reader=r.body.getReader(),parts=[];
+    let have=0;
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      parts.push(value);have+=value.length;
+      say('Downloading '+f.name+' · '+Math.min(99,Math.round(100*have/total))+'%')
+    }
+    say('Opening '+f.name+'…');
+    const plain=await unseal(await new Blob(parts).arrayBuffer(),f.z);
+    const url=URL.createObjectURL(new Blob([plain],{type:f.t})),a=document.createElement('a');
+    a.href=url;a.download=f.name;document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    say(which==='apk'?'Saved '+f.name+'. Open it from your downloads to install.':'Saved '+f.name+'. Double-click it to open Deckloom.')
+  }catch{
+    say('The download did not finish. Check the connection and try again.',true)
+  }finally{busy=false;button.disabled=false}
+}
+async function start(){
+  if(!window.isSecureContext||!crypto.subtle||!('serviceWorker' in navigator)||typeof DecompressionStream!=='function'){
+    say('This browser is too old for this page, or it is in a private window. Try a current Safari, Chrome, Firefox or Edge.',true);return
+  }
+  try{
+    const r=await fetch(BASE+'meta.json',{cache:'no-cache'});
+    if(!r.ok)throw Error('meta');
+    meta=await r.json()
+  }catch{say('Could not reach the page. Check the connection and reload.',true);return}
+  $('stamp').textContent='Version '+meta.version+' · '+meta.date;
+  let raw=null;
+  try{raw=await saved()}catch{}
+  if(raw&&await accept(raw)){await worker().catch(()=>{})}
+  else if(raw){try{await saved(null)}catch{}}
+  show()
+}
+$('form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(busy||!meta)return;
+  busy=true;$('go').disabled=true;say('Checking…');
+  try{
+    const raw=await derive($('pass').value);
+    if(!await accept(raw)){say('That password did not work. Check it and try again.',true);$('pass').select();return}
+    await saved(raw);
+    await worker();
+    $('pass').value='';say('');show()
+  }catch{
+    say('Could not unlock on this browser. If this is a private window, try a normal one.',true)
+  }finally{busy=false;$('go').disabled=false}
+});
+$('see').addEventListener('change',e=>{$('pass').type=e.target.checked?'text':'password'});
+$('menu').addEventListener('click',e=>{const b=e.target.closest('[data-get]');if(b)get(b.dataset.get)});
+$('lock').addEventListener('click',async()=>{
+  try{await saved(null)}catch{}
+  try{
+    navigator.serviceWorker.controller?.postMessage('lock');
+    for(const name of await caches.keys())if(name.startsWith('deckloom-share-'))await caches.delete(name);
+    for(const reg of await navigator.serviceWorker.getRegistrations())if(reg.scope===BASE)await reg.unregister()
+  }catch{}
+  key=null;manifest=null;say('Locked. Decks you made on this device are still here.');show()
+});
+start();
+</script>
+</body>
+</html>
